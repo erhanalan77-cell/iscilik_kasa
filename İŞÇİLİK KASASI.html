@@ -1,0 +1,1948 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Günlük İşçilik Kazancı & Haftalık Hesaplama</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- PeerJS (Sunucusuz Gerçek Zamanlı Cihazlar Arası Bağlantı) -->
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <!-- QR Kod Oluşturucu -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f1f5f9;
+        }
+        /* Number input oklarını gizle */
+        input[type=number]::-webkit-inner-spin-button, 
+        input[type=number]::-webkit-outer-spin-button { 
+            -webkit-appearance: none; 
+            margin: 0; 
+        }
+        input[type=number] {
+            -moz-appearance: textfield;
+        }
+        /* Yazdırma stili */
+        @media print {
+            .no-print {
+                display: none !important;
+            }
+            body {
+                background-color: white;
+            }
+            .shadow-lg, .shadow-md, .shadow-sm {
+                box-shadow: none !important;
+            }
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+    <!-- Bildirim Kutusu (Alert yerine özel mesaj kutusu) -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Üst Bilgi / Header -->
+    <header class="bg-slate-900 text-white shadow-md no-print">
+        <div class="max-w-[1440px] mx-auto px-4 py-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="bg-emerald-500 p-2 rounded-xl text-slate-900">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-lg sm:text-xl font-bold tracking-tight">İşçilik Kazanç Takip Sistemi</h1>
+                    <p class="text-xs text-slate-400">Haftalık Gelir, Masraf ve Paylaşım Hesaplayıcı</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <button onclick="window.print()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-lg border border-slate-700 transition flex items-center gap-1.5">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+                    </svg>
+                    Yazdır
+                </button>
+                <button onclick="resetCurrentWeekPrompt()" class="px-3 py-2 bg-rose-950/60 hover:bg-rose-900/80 text-rose-300 text-xs font-medium rounded-lg border border-rose-800/50 transition flex items-center gap-1.5">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                    </svg>
+                    Seçili Haftayı Sıfırla
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Günlük Otomatik Dosya Yedekleme Kontrol Çubuğu -->
+    <div class="bg-slate-800 border-b border-slate-700 text-slate-200 no-print">
+        <div class="max-w-[1440px] mx-auto px-4 py-2.5 sm:px-6 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+            <div class="flex flex-wrap items-center gap-2.5 text-xs">
+                <span id="backup-status-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                    <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                    Hedef Dosya Seçilmedi (Günlük Otomatik İndirme Aktif)
+                </span>
+                <span id="backup-file-name" class="text-slate-300 font-medium"></span>
+                <span id="last-backup-time" class="text-slate-400"></span>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button" onclick="selectBackupFile()" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg transition flex items-center gap-1.5 shadow-xs">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
+                    </svg>
+                    Yedek Dosyası Seç / Oluştur
+                </button>
+                <button type="button" onclick="triggerManualBackup()" class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-slate-100 text-xs font-semibold rounded-lg border border-slate-600 transition flex items-center gap-1.5">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                    </svg>
+                    Şimdi Yedekle
+                </button>
+                <label class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-slate-100 text-xs font-semibold rounded-lg border border-slate-600 transition flex items-center gap-1.5 cursor-pointer">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                    </svg>
+                    Yedekten Yükle
+                    <input type="file" id="restore-file-input" accept=".json" class="hidden" onchange="restoreFromBackupFile(event)">
+                </label>
+            </div>
+        </div>
+    </div>
+
+    <!-- Çoklu Cihaz / Android Çevrimiçi Senkronizasyon Çubuğu -->
+    <div class="bg-emerald-950 border-b border-emerald-800/80 text-emerald-100 no-print">
+        <div class="max-w-[1440px] mx-auto px-4 py-2.5 sm:px-6 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+            <div class="flex flex-wrap items-center gap-2.5 text-xs">
+                <span id="cloud-sync-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                    <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                    Cihaz Ağı Hazırlanıyor...
+                </span>
+                <span class="text-emerald-200/90">Bu Cihazın Kodu:</span>
+                <code id="sync-room-code-display" class="px-2 py-0.5 bg-black/40 border border-emerald-700/70 rounded font-mono font-bold text-emerald-300 select-all">---</code>
+                <button type="button" onclick="copySyncRoomCode()" class="px-2 py-1 bg-emerald-800/80 hover:bg-emerald-700 text-white rounded-md font-semibold transition">
+                    Kodu Kopyala
+                </button>
+                <button type="button" onclick="openQrModal()" class="px-2 py-1 bg-sky-700 hover:bg-sky-600 text-white rounded-md font-semibold transition flex items-center gap-1">
+                    QR Kod Göster
+                </button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+                <span class="text-emerald-200/80">Diğer Cihaza Bağlan:</span>
+                <input type="text" id="join-room-input" placeholder="Hedef Cihaz Kodu" class="bg-slate-900/90 border border-emerald-700 text-white placeholder-slate-400 rounded-lg px-2.5 py-1 text-xs font-mono uppercase focus:outline-none focus:ring-2 focus:ring-emerald-400 w-36">
+                <button type="button" onclick="joinSyncRoom()" class="px-3 py-1 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold rounded-lg transition">
+                    Cihazı Bağla
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- QR Kod ve Doğrudan Bağlantı Modalı -->
+    <div id="qr-modal" class="fixed inset-0 bg-slate-900/70 backdrop-blur-xs z-50 hidden items-center justify-center p-4 no-print">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-200 text-center space-y-4">
+            <h3 class="text-lg font-bold text-slate-900">Android Telefondan Bağlan</h3>
+            <p class="text-xs text-slate-600">
+                Android telefonunuzda <b>İŞÇİLİK PROGRAMI.html</b> dosyasını açın ve aşağıdaki kodu <b>"Hedef Cihaz Kodu"</b> kutusuna yazıp <b>Cihazı Bağla</b> butonuna basın (veya kamerayla QR kodu okutun).
+            </p>
+            <div class="flex justify-center">
+                <div id="qr-code-container" class="p-3 bg-white border-2 border-slate-200 rounded-xl"></div>
+            </div>
+            <div class="bg-slate-100 rounded-xl p-2.5">
+                <span class="text-[11px] text-slate-500 block">Cihaz Bağlantı Kodu</span>
+                <span id="modal-room-code" class="font-mono text-lg font-black text-emerald-700 tracking-wider select-all">---</span>
+            </div>
+            <div class="flex justify-end gap-2 pt-1">
+                <button type="button" onclick="copySyncRoomCode()" class="flex-1 px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition">
+                    Kodu Kopyala
+                </button>
+                <button type="button" onclick="closeQrModal()" class="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition">
+                    Kapat
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Ana İçerik -->
+    <main class="flex-grow max-w-[1440px] w-full mx-auto px-4 py-6 sm:px-6 space-y-6">
+
+        <!-- Tarih Seçim Paneli (Yıl, Ay, Hafta Açılır Menüleri) -->
+        <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5">
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="text-sm font-bold uppercase tracking-wider text-slate-500 flex items-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                    </svg>
+                    Dönem Seçimi
+                </h2>
+                <button onclick="goToToday()" class="text-xs font-semibold text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg transition no-print">
+                    Bugüne Git
+                </button>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+                <!-- Yıl Seçimi -->
+                <div>
+                    <label for="year-select" class="block text-xs font-semibold text-slate-600 mb-1">Yıl Seçiniz</label>
+                    <div class="relative">
+                        <select id="year-select" class="w-full appearance-none bg-slate-50 border border-slate-300 text-slate-800 text-sm font-semibold rounded-xl px-3.5 py-2.5 pr-8 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition cursor-pointer">
+                            <!-- JS ile doldurulacak -->
+                        </select>
+                        <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2.5 text-slate-500">
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Ay Seçimi -->
+                <div>
+                    <label for="month-select" class="block text-xs font-semibold text-slate-600 mb-1">Ay Seçiniz</label>
+                    <div class="relative">
+                        <select id="month-select" class="w-full appearance-none bg-slate-50 border border-slate-300 text-slate-800 text-sm font-semibold rounded-xl px-3.5 py-2.5 pr-8 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition cursor-pointer">
+                            <!-- JS ile doldurulacak -->
+                        </select>
+                        <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2.5 text-slate-500">
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Hafta Seçimi (Vurgulama ve Sıfırlama için) -->
+                <div>
+                    <label for="week-select" class="block text-xs font-semibold text-slate-600 mb-1">Hafta Seçiniz (Pzt - Cmt)</label>
+                    <div class="relative">
+                        <select id="week-select" class="w-full appearance-none bg-emerald-50/70 border border-emerald-300 text-emerald-950 text-sm font-bold rounded-xl px-3.5 py-2.5 pr-8 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition cursor-pointer">
+                            <!-- JS ile doldurulacak -->
+                        </select>
+                        <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2.5 text-emerald-700">
+                            <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Pazartesi'den Cumartesi'ye Yan Yana Gün Kolonları ve Her Birinin Altında 12 İşçilik Satırı -->
+        <section class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+            <div class="bg-slate-50 border-b border-slate-200 px-4 py-3.5 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                    <h2 id="board-title" class="text-base font-bold text-slate-800">Haftalık İşçilik Kazanç Çizelgesi</h2>
+                    <p id="selected-week-subtitle" class="text-xs text-slate-500 mt-0.5">Pazartesi'den Cumartesi'ye her gün yan yana ve her birinin altında 12 adet işçilik giriş satırı yer alır</p>
+                </div>
+                <span class="inline-flex items-center self-start sm:self-auto px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
+                    Otomatik Kayıt Aktif
+                </span>
+            </div>
+
+            <!-- Yan Yana Gün Kolonları Konteyneri -->
+            <div class="p-4 sm:p-5 overflow-x-auto">
+                <div id="days-grid-container" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5 min-w-0">
+                    <!-- JS ile Pazartesi - Cumartesi kolonları ve her birinin altında 12 satır oluşturulacak -->
+                </div>
+            </div>
+
+            <!-- Seçili Hafta Alt Hesaplama ve Masraf Satırı -->
+            <div class="bg-slate-50 border-t border-slate-200 p-4 sm:p-5">
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-3.5 items-center">
+                    <!-- Hafta Brüt Toplam -->
+                    <div class="bg-white border border-slate-200 rounded-xl p-3.5 flex items-center justify-between">
+                        <span class="text-xs font-bold text-slate-600">Hafta Brüt Toplam:</span>
+                        <span id="week-gross-display" class="text-base font-extrabold text-slate-900">0,00 ₺</span>
+                    </div>
+
+                    <!-- Tüm Haftalar / Seçili Hafta Masraf Satırı -->
+                    <div class="bg-amber-50 border border-amber-300/90 rounded-xl p-3 flex items-center justify-between gap-2">
+                        <label for="week-expense-input" class="text-xs font-bold text-amber-950 shrink-0">Hafta Masrafı:</label>
+                        <div class="relative w-32">
+                            <input type="number"
+                                id="week-expense-input"
+                                step="0.01"
+                                min="0"
+                                placeholder="0"
+                                class="w-full text-right font-bold text-sm bg-white border border-amber-300 focus:border-amber-500 focus:ring-2 focus:ring-amber-200 rounded-lg pl-2.5 pr-6 py-1.5 text-amber-950 outline-none transition">
+                            <span class="absolute right-2 top-1/2 -translate-y-1/2 text-amber-700 font-bold text-xs">₺</span>
+                        </div>
+                    </div>
+
+                    <!-- Masraftan Sonraki Net Tutar -->
+                    <div class="bg-white border border-slate-200 rounded-xl p-3.5 flex items-center justify-between">
+                        <span class="text-xs font-bold text-slate-600">Masraf Sonrası Net:</span>
+                        <span id="week-net-display" class="text-base font-extrabold text-slate-800">0,00 ₺</span>
+                    </div>
+
+                    <!-- 2'ye Bölünen Pay -->
+                    <div class="bg-emerald-600 text-white rounded-xl p-3.5 flex items-center justify-between shadow-xs">
+                        <span class="text-xs font-bold uppercase tracking-wide text-emerald-100">2'ye Bölünen Pay:</span>
+                        <span id="week-split-display" class="text-lg font-black">0,00 ₺</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Erhan'a ve Mehmet'e Gelen IBAN'lar (Her Biri 10 Satır) & Farkın 2'ye Bölünmesi -->
+        <section class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+            <div class="bg-slate-800 text-white px-4 py-3.5 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                    <h2 id="iban-section-title" class="text-base font-bold flex items-center gap-2">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-sky-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
+                        </svg>
+                        Erhan'a &amp; Mehmet'e Gelen IBAN Ödemeleri
+                    </h2>
+                    <p class="text-xs text-slate-300 mt-0.5">Her ikisi için 10'ar satır IBAN tutarı girebilirsiniz; fazla gelen tutar otomatik 2'ye bölünür</p>
+                </div>
+                <span class="inline-flex items-center self-start sm:self-auto px-2.5 py-1 rounded-full text-xs font-semibold bg-sky-500/20 text-sky-200 border border-sky-400/30">
+                    Haftalık IBAN Denkleştirme
+                </span>
+            </div>
+
+            <div class="p-4 sm:p-5 space-y-4">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    <!-- ERHAN'A GELEN İBANLAR (10 SATIR) -->
+                    <div class="rounded-2xl border-2 border-sky-200 bg-sky-50/30 overflow-hidden flex flex-col justify-between">
+                        <div class="bg-sky-700 text-white px-4 py-2.5 flex items-center justify-between">
+                            <span class="text-xs sm:text-sm font-extrabold uppercase tracking-wide">Erhan'a Gelen IBAN'lar</span>
+                            <span class="text-[11px] bg-white/15 px-2 py-0.5 rounded-md font-semibold">10 Satır</span>
+                        </div>
+                        <div id="erhan-iban-rows" class="divide-y divide-sky-100 bg-white">
+                            <!-- JS ile 10 satır oluşturulacak -->
+                        </div>
+                        <div class="bg-sky-50 border-t border-sky-200 px-4 py-3 flex items-center justify-between">
+                            <span class="text-xs font-bold text-sky-950">Erhan Toplam IBAN:</span>
+                            <span id="erhan-iban-total" class="text-base font-extrabold text-sky-900">0,00 ₺</span>
+                        </div>
+                    </div>
+
+                    <!-- MEHMET'E GELEN İBANLAR (10 SATIR) -->
+                    <div class="rounded-2xl border-2 border-indigo-200 bg-indigo-50/30 overflow-hidden flex flex-col justify-between">
+                        <div class="bg-indigo-700 text-white px-4 py-2.5 flex items-center justify-between">
+                            <span class="text-xs sm:text-sm font-extrabold uppercase tracking-wide">Mehmet'e Gelen IBAN'lar</span>
+                            <span class="text-[11px] bg-white/15 px-2 py-0.5 rounded-md font-semibold">10 Satır</span>
+                        </div>
+                        <div id="mehmet-iban-rows" class="divide-y divide-indigo-100 bg-white">
+                            <!-- JS ile 10 satır oluşturulacak -->
+                        </div>
+                        <div class="bg-indigo-50 border-t border-indigo-200 px-4 py-3 flex items-center justify-between">
+                            <span class="text-xs font-bold text-indigo-950">Mehmet Toplam IBAN:</span>
+                            <span id="mehmet-iban-total" class="text-base font-extrabold text-indigo-900">0,00 ₺</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- IBAN Farkı ve Fazlasının 2'ye Bölünmesi Sonuç Şeridi -->
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5 items-center bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                    <div class="bg-white border border-slate-200 rounded-xl p-3 flex items-center justify-between">
+                        <span class="text-xs font-bold text-slate-600">Gelen IBAN Farkı (Fazlası):</span>
+                        <span id="iban-diff-display" class="text-base font-extrabold text-slate-900">0,00 ₺</span>
+                    </div>
+
+                    <div class="bg-gradient-to-r from-sky-600 to-indigo-600 text-white rounded-xl p-3 flex items-center justify-between shadow-xs">
+                        <span class="text-xs font-bold uppercase tracking-wide text-sky-100">Fazlanın 2'ye Bölümü:</span>
+                        <span id="iban-diff-split-display" class="text-lg font-black">0,00 ₺</span>
+                    </div>
+
+                    <div id="iban-balance-info" class="bg-white border border-slate-200 rounded-xl p-3 text-xs font-bold text-slate-700 text-center md:text-left">
+                        IBAN tutarları eşit (Fark yok)
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Aylık Özet ve Tüm Haftalar Masraf / 2'ye Bölme Kartları -->
+        <section class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <!-- Aylık Brüt Kazanç -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col justify-between">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Tüm Haftalar Toplam Kazanç</span>
+                    <span class="p-1.5 bg-slate-100 text-slate-700 rounded-lg">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                    </span>
+                </div>
+                <div id="month-gross-display" class="text-2xl sm:text-3xl font-extrabold text-slate-900 my-1">
+                    0,00 ₺
+                </div>
+                <p id="monthly-summary-title" class="text-xs text-slate-500">Seçili aydaki tüm haftaların brüt toplamı</p>
+            </div>
+
+            <!-- Masraftan Sonraki Net Tutar (Ay Geneli) -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col justify-between">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Masraftan Sonraki Net Tutar</span>
+                    <span class="p-1.5 bg-blue-50 text-blue-600 rounded-lg">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                        </svg>
+                    </span>
+                </div>
+                <div id="month-net-display" class="text-2xl sm:text-3xl font-extrabold text-slate-900 my-1">
+                    0,00 ₺
+                </div>
+                <p class="text-xs text-slate-500">Toplam Masraf: <span id="month-expense-display" class="font-bold text-amber-600">0,00 ₺</span> düşüldü</p>
+            </div>
+
+            <!-- 2'ye Bölünmüş Kişi Başı Pay (Ay Geneli) -->
+            <div class="bg-gradient-to-br from-emerald-600 to-teal-700 rounded-2xl shadow-md p-5 text-white flex flex-col justify-between relative overflow-hidden">
+                <div class="flex items-center justify-between mb-2 relative z-10">
+                    <span class="text-xs font-bold uppercase tracking-wider text-emerald-100">2'ye Bölünen Net Pay (Ay Toplamı)</span>
+                    <span class="p-1.5 bg-white/15 text-white rounded-lg">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+                        </svg>
+                    </span>
+                </div>
+                <div id="month-split-display" class="text-3xl sm:text-4xl font-black tracking-tight my-1 relative z-10">
+                    0,00 ₺
+                </div>
+                <p class="text-xs text-emerald-100 relative z-10">Tüm haftaların masraf sonrası 2'ye bölünmüş toplamı</p>
+                <div class="absolute -right-6 -bottom-6 w-28 h-28 bg-white/10 rounded-full pointer-events-none"></div>
+            </div>
+        </section>
+
+        <!-- Kapsamlı Raporlama Merkezi (Günlük, Haftalık, Aylık ve Yıllık Raporlar) -->
+        <section class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+            <div class="bg-slate-900 text-white px-4 py-4 sm:px-6 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-base font-bold flex items-center gap-2">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                        </svg>
+                        Kazanç ve Masraf Raporları
+                    </h2>
+                    <p id="report-subtitle" class="text-xs text-slate-400 mt-0.5">Günlük, haftalık, aylık ve yıllık detaylı dökümler</p>
+                </div>
+
+                <!-- Rapor Sekmeleri -->
+                <div class="flex flex-wrap bg-slate-800 p-1 rounded-xl gap-1 no-print" role="tablist">
+                    <button type="button" onclick="switchReportTab('daily')" id="tab-btn-daily" class="report-tab-btn px-3 py-1.5 text-xs font-bold rounded-lg transition bg-emerald-500 text-slate-950">
+                        Günlük Rapor
+                    </button>
+                    <button type="button" onclick="switchReportTab('weekly')" id="tab-btn-weekly" class="report-tab-btn px-3 py-1.5 text-xs font-bold rounded-lg transition text-slate-300 hover:text-white">
+                        Haftalık Rapor
+                    </button>
+                    <button type="button" onclick="switchReportTab('monthly')" id="tab-btn-monthly" class="report-tab-btn px-3 py-1.5 text-xs font-bold rounded-lg transition text-slate-300 hover:text-white">
+                        Aylık Rapor
+                    </button>
+                    <button type="button" onclick="switchReportTab('yearly')" id="tab-btn-yearly" class="report-tab-btn px-3 py-1.5 text-xs font-bold rounded-lg transition text-slate-300 hover:text-white">
+                        Yıllık Rapor
+                    </button>
+                </div>
+            </div>
+
+            <!-- Rapor İçerik Alanı -->
+            <div class="p-4 sm:p-6">
+                <!-- 1. Günlük Rapor Görünümü (Seçili Haftanın Gün Bazlı Dökümü) -->
+                <div id="report-panel-daily" class="report-panel space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h3 id="daily-report-heading" class="text-sm font-bold text-slate-800">Seçili Hafta Günlük Raporu</h3>
+                        <span class="text-xs text-slate-500">Pazartesi - Cumartesi gün bazlı kazançlar</span>
+                    </div>
+                    <div class="overflow-x-auto border border-slate-200 rounded-xl">
+                        <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                            <thead>
+                                <tr class="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+                                    <th class="py-2.5 px-3.5">Gün / Tarih</th>
+                                    <th class="py-2.5 px-3.5 text-center">Girilen İşçilik Adedi</th>
+                                    <th class="py-2.5 px-3.5 text-right">Günlük Brüt Kazanç</th>
+                                    <th class="py-2.5 px-3.5 text-right">Hafta İçi Pay (%)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="daily-report-tbody" class="divide-y divide-slate-100"></tbody>
+                            <tfoot id="daily-report-tfoot" class="bg-slate-50 border-t-2 border-slate-200 font-extrabold text-slate-900"></tfoot>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- 2. Haftalık Rapor Görünümü (Seçili Ayın Tüm Haftaları) -->
+                <div id="report-panel-weekly" class="report-panel hidden space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h3 id="weekly-report-heading" class="text-sm font-bold text-slate-800">Seçili Ay Haftalık Raporu</h3>
+                        <span class="text-xs text-slate-500">Hafta bazlı brüt, masraf, net ve 2'ye bölünen pay</span>
+                    </div>
+                    <div class="overflow-x-auto border border-slate-200 rounded-xl">
+                        <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                            <thead>
+                                <tr class="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+                                    <th class="py-2.5 px-3.5">Hafta Dönemi</th>
+                                    <th class="py-2.5 px-3.5 text-right">Brüt Kazanç</th>
+                                    <th class="py-2.5 px-3.5 text-right">Hafta Masrafı</th>
+                                    <th class="py-2.5 px-3.5 text-right">Masraf Sonrası Net</th>
+                                    <th class="py-2.5 px-3.5 text-right text-emerald-700">2'ye Bölünen Pay</th>
+                                </tr>
+                            </thead>
+                            <tbody id="weekly-report-tbody" class="divide-y divide-slate-100"></tbody>
+                            <tfoot id="weekly-report-tfoot" class="bg-slate-50 border-t-2 border-slate-200 font-extrabold text-slate-900"></tfoot>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- 3. Aylık Rapor Görünümü (Seçili Yılın 12 Ayı) -->
+                <div id="report-panel-monthly" class="report-panel hidden space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h3 id="monthly-report-heading" class="text-sm font-bold text-slate-800">Seçili Yıl Aylık Raporu</h3>
+                        <span class="text-xs text-slate-500">Ocak - Aralık ay bazlı karşılaştırmalı döküm</span>
+                    </div>
+                    <div class="overflow-x-auto border border-slate-200 rounded-xl">
+                        <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                            <thead>
+                                <tr class="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+                                    <th class="py-2.5 px-3.5">Ay</th>
+                                    <th class="py-2.5 px-3.5 text-right">Aylık Brüt Kazanç</th>
+                                    <th class="py-2.5 px-3.5 text-right">Toplam Masraf</th>
+                                    <th class="py-2.5 px-3.5 text-right">Masraf Sonrası Net</th>
+                                    <th class="py-2.5 px-3.5 text-right text-emerald-700">2'ye Bölünen Pay</th>
+                                </tr>
+                            </thead>
+                            <tbody id="monthly-report-tbody" class="divide-y divide-slate-100"></tbody>
+                            <tfoot id="monthly-report-tfoot" class="bg-slate-50 border-t-2 border-slate-200 font-extrabold text-slate-900"></tfoot>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- 4. Yıllık Rapor Görünümü (Kayıtlı Tüm Yıllar ve Seçili Yıl Özeti) -->
+                <div id="report-panel-yearly" class="report-panel hidden space-y-4">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-sm font-bold text-slate-800">Yıllık Genel Rapor</h3>
+                        <span class="text-xs text-slate-500">Yıllara göre toplam işçilik kazancı, masraf ve net paylaşım</span>
+                    </div>
+                    <div class="overflow-x-auto border border-slate-200 rounded-xl">
+                        <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                            <thead>
+                                <tr class="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+                                    <th class="py-2.5 px-3.5">Yıl</th>
+                                    <th class="py-2.5 px-3.5 text-center">Kayıtlı Hafta</th>
+                                    <th class="py-2.5 px-3.5 text-right">Yıllık Brüt Kazanç</th>
+                                    <th class="py-2.5 px-3.5 text-right">Yıllık Masraf</th>
+                                    <th class="py-2.5 px-3.5 text-right">Masraf Sonrası Net</th>
+                                    <th class="py-2.5 px-3.5 text-right text-emerald-700">2'ye Bölünen Pay</th>
+                                </tr>
+                            </thead>
+                            <tbody id="yearly-report-tbody" class="divide-y divide-slate-100"></tbody>
+                            <tfoot id="yearly-report-tfoot" class="bg-slate-50 border-t-2 border-slate-200 font-extrabold text-slate-900"></tfoot>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Sıfırlama Onay Modalı -->
+    <div id="confirm-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-200">
+            <h3 class="text-lg font-bold text-slate-900 mb-2">Haftayı Sıfırla</h3>
+            <p id="confirm-modal-text" class="text-sm text-slate-600 mb-5">Seçili haftaya ait tüm günlük kazançları ve masraf bilgisini silmek istediğinize emin misiniz?</p>
+            <div class="flex justify-end gap-2.5">
+                <button onclick="closeConfirmModal()" class="px-4 py-2 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition">
+                    Vazgeç
+                </button>
+                <button onclick="confirmResetWeek()" class="px-4 py-2 text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition">
+                    Evet, Sıfırla
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * Günlük İşçilik Kazancı ve Haftalık Masraf/Bölüşüm Uygulaması
+         * - Seçili haftanın günleri Pazartesi'den Cumartesi'ye (6 gün) yan yana kolonlar halinde dizilir.
+         * - Her gün kolonunun altında 12 adet işçilik kazancı giriş satırı yer alır.
+         * - Haftalık masraf girilip düşüldükten sonra kalan net tutar 2'ye bölünür.
+         */
+
+        const STORAGE_KEY = 'iscilik_kazanc_verileri_v2';
+        const BACKUP_META_KEY = 'iscilik_kazanc_yedek_meta_v1';
+        const IDB_NAME = 'IscilikYedekDB';
+        const IDB_STORE = 'fileHandles';
+        const MONTHS_TR = [
+            'Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran',
+            'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'
+        ];
+        const WORK_DAYS_TR = [
+            'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'
+        ];
+        const ROWS_PER_DAY = 12; // Her günün altında 12 satır (mevcut 7 satırlık veriler otomatik korunur)
+        const IBAN_ROWS_COUNT = 10; // Erhan ve Mehmet için 10'ar satır IBAN girişi
+
+        // Uygulama Durumu
+        let appData = {};
+        let currentWeeksList = []; // Seçili aydaki haftaların listesi
+        let activeReportTab = 'daily'; // Aktif rapor sekmesi: 'daily' | 'weekly' | 'monthly' | 'yearly'
+        let selectedBackupFileHandle = null; // Kullanıcının belirlediği dosya referansı
+        let autoBackupDebounceTimer = null;
+
+        // DOM Elemanları
+        const yearSelect = document.getElementById('year-select');
+        const monthSelect = document.getElementById('month-select');
+        const weekSelect = document.getElementById('week-select');
+        const daysGridContainer = document.getElementById('days-grid-container');
+        const weekExpenseInput = document.getElementById('week-expense-input');
+
+        // Sayfa yüklendiğinde başlat
+        window.addEventListener('DOMContentLoaded', async () => {
+            loadDataFromStorage();
+            initYearAndMonthSelectors();
+            goToToday(false);
+            setupEventListeners();
+            await initBackupSystem();
+        });
+
+        // LocalStorage'dan verileri yükle
+        function loadDataFromStorage() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                appData = raw ? JSON.parse(raw) : {};
+            } catch (e) {
+                console.error('Veri okuma hatası:', e);
+                appData = {};
+            }
+        }
+
+        // LocalStorage'a verileri kaydet ve otomatik yedeklemeyi tetikle
+        function saveDataToStorage() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+                scheduleAutoBackup();
+            } catch (e) {
+                console.error('Veri kaydetme hatası:', e);
+                showToast('Veriler kaydedilirken bir hata oluştu!', 'error');
+            }
+        }
+
+        // --- GÜNLÜK BELİRLENEN DOSYAYA OTOMATİK YEDEKLEME SİSTEMİ ---
+
+        function openBackupHandleDB() {
+            return new Promise((resolve, reject) => {
+                if (!window.indexedDB) return resolve(null);
+                const req = indexedDB.open(IDB_NAME, 1);
+                req.onupgradeneeded = (e) => {
+                    const db = e.target.result;
+                    if (!db.objectStoreNames.contains(IDB_STORE)) {
+                        db.createObjectStore(IDB_STORE);
+                    }
+                };
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => resolve(null);
+            });
+        }
+
+        async function saveFileHandleToIDB(handle) {
+            try {
+                const db = await openBackupHandleDB();
+                if (!db) return;
+                const tx = db.transaction(IDB_STORE, 'readwrite');
+                tx.objectStore(IDB_STORE).put(handle, 'dailyBackupTarget');
+            } catch (e) {
+                console.warn('Dosya referansı saklanamadı:', e);
+            }
+        }
+
+        async function loadFileHandleFromIDB() {
+            try {
+                const db = await openBackupHandleDB();
+                if (!db) return null;
+                return new Promise((resolve) => {
+                    const tx = db.transaction(IDB_STORE, 'readonly');
+                    const req = tx.objectStore(IDB_STORE).get('dailyBackupTarget');
+                    req.onsuccess = () => resolve(req.result || null);
+                    req.onerror = () => resolve(null);
+                });
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function getBackupMeta() {
+            try {
+                const raw = localStorage.getItem(BACKUP_META_KEY);
+                return raw ? JSON.parse(raw) : {};
+            } catch (e) {
+                return {};
+            }
+        }
+
+        function setBackupMeta(meta) {
+            try {
+                localStorage.setItem(BACKUP_META_KEY, JSON.stringify(meta));
+            } catch (e) {}
+        }
+
+        async function initBackupSystem() {
+            selectedBackupFileHandle = await loadFileHandleFromIDB();
+            updateBackupStatusUI();
+
+            // Günlük otomatik yedek kontrolü (Bugün henüz yedek alınmadıysa ve veri varsa)
+            const todayStr = formatDateKey(new Date());
+            const meta = getBackupMeta();
+            const hasAnyData = Object.keys(appData).length > 0;
+
+            if (hasAnyData && meta.lastBackupDate !== todayStr) {
+                await performBackup(false);
+            }
+        }
+
+        function updateBackupStatusUI() {
+            const badgeEl = document.getElementById('backup-status-badge');
+            const nameEl = document.getElementById('backup-file-name');
+            const timeEl = document.getElementById('last-backup-time');
+            const meta = getBackupMeta();
+
+            if (selectedBackupFileHandle) {
+                badgeEl.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+                badgeEl.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>Belirlenen Dosyaya Otomatik Yedek Aktif';
+                nameEl.textContent = `Dosya: ${selectedBackupFileHandle.name}`;
+            } else if (meta.selectedFileName) {
+                badgeEl.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-bold bg-sky-500/20 text-sky-300 border border-sky-500/30';
+                badgeEl.innerHTML = '<span class="w-2 h-2 rounded-full bg-sky-400"></span>Günlük Otomatik Dosya Yedeği Aktif';
+                nameEl.textContent = `Şablon: ${meta.selectedFileName}`;
+            } else {
+                badgeEl.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30';
+                badgeEl.innerHTML = '<span class="w-2 h-2 rounded-full bg-amber-400"></span>Hedef Dosya Seçilmedi (Günlük Otomatik İndirme)';
+                nameEl.textContent = '';
+            }
+
+            if (meta.lastBackupTimestamp) {
+                timeEl.textContent = `• Son Yedek: ${meta.lastBackupTimestamp}`;
+            } else {
+                timeEl.textContent = '';
+            }
+        }
+
+        // Kullanıcının yedek dosyasını seçmesini veya oluşturmasını sağlar
+        async function selectBackupFile() {
+            const todayStr = formatDateKey(new Date());
+            const defaultName = `iscilik-kazanc-yedek-${todayStr}.json`;
+
+            if (window.showSaveFilePicker) {
+                try {
+                    const handle = await window.showSaveFilePicker({
+                        suggestedName: defaultName,
+                        types: [{
+                            description: 'İşçilik Kazanç Yedek Dosyası (JSON)',
+                            accept: { 'application/json': ['.json'] }
+                        }]
+                    });
+                    selectedBackupFileHandle = handle;
+                    await saveFileHandleToIDB(handle);
+
+                    const meta = getBackupMeta();
+                    meta.selectedFileName = handle.name;
+                    setBackupMeta(meta);
+
+                    await performBackup(true);
+                    showToast(`"${handle.name}" dosyası otomatik yedek hedefi olarak ayarlandı.`, 'success');
+                    return;
+                } catch (err) {
+                    if (err.name === 'AbortError') return;
+                    console.warn('File System Access API kısıtlı, standart dosya indirmeye geçiliyor:', err);
+                }
+            }
+
+            // Tarayıcı / iframe kısıtlaması varsa otomatik günlük dosya indirme modunu etkinleştir
+            const meta = getBackupMeta();
+            meta.selectedFileName = defaultName;
+            setBackupMeta(meta);
+            await performBackup(true);
+            showToast('Tarayıcı güvenliği nedeniyle günlük otomatik dosya indirme yedeklemesi aktif edildi.', 'success');
+        }
+
+        // Veri değişikliğinde 1.5 saniye sonra otomatik yedek alır
+        function scheduleAutoBackup() {
+            if (autoBackupDebounceTimer) clearTimeout(autoBackupDebounceTimer);
+            autoBackupDebounceTimer = setTimeout(async () => {
+                const todayStr = formatDateKey(new Date());
+                const meta = getBackupMeta();
+
+                if (selectedBackupFileHandle) {
+                    // Seçili gerçek dosyaya anlık olarak üzerine yazarak yedekle
+                    await performBackup(false);
+                } else if (meta.lastBackupDate !== todayStr) {
+                    // Hedef dosya seçilmemişse günde 1 kez otomatik yedek dosyası indir
+                    await performBackup(false);
+                }
+            }, 1500);
+        }
+
+        async function triggerManualBackup() {
+            await performBackup(true);
+        }
+
+        async function performBackup(isManual = false) {
+            const now = new Date();
+            const todayStr = formatDateKey(now);
+            const timeFormatted = now.toLocaleString('tr-TR', {
+                day: '2-digit', month: '2-digit', year: 'numeric',
+                hour: '2-digit', minute: '2-digit'
+            });
+
+            const backupPayload = {
+                app: 'İşçilik Kazanç Takip Sistemi',
+                backupDate: todayStr,
+                exportedAt: now.toISOString(),
+                data: appData
+            };
+            const jsonString = JSON.stringify(backupPayload, null, 2);
+
+            // 1. Seçilmiş bir FileSystemFileHandle varsa doğrudan o dosyaya yaz
+            if (selectedBackupFileHandle) {
+                try {
+                    const perm = await selectedBackupFileHandle.queryPermission({ mode: 'readwrite' });
+                    if (perm === 'granted') {
+                        const writable = await selectedBackupFileHandle.createWritable();
+                        await writable.write(jsonString);
+                        await writable.close();
+
+                        const meta = getBackupMeta();
+                        meta.lastBackupDate = todayStr;
+                        meta.lastBackupTimestamp = timeFormatted;
+                        setBackupMeta(meta);
+                        updateBackupStatusUI();
+
+                        if (isManual) {
+                            showToast(`"${selectedBackupFileHandle.name}" dosyasına yedeklendi.`, 'success');
+                        }
+                        return;
+                    } else if (isManual) {
+                        const reqPerm = await selectedBackupFileHandle.requestPermission({ mode: 'readwrite' });
+                        if (reqPerm === 'granted') {
+                            return performBackup(true);
+                        }
+                    }
+                } catch (e) {
+                    console.warn('Hedef dosyaya doğrudan yazılamadı:', e);
+                }
+            }
+
+            // 2. Fallback: Günlük tarihli JSON yedek dosyasını indir
+            const meta = getBackupMeta();
+            if (!isManual && meta.lastBackupDate === todayStr) {
+                return;
+            }
+
+            const fileName = `iscilik-kazanc-gunluk-yedek-${todayStr}.json`;
+            const blob = new Blob([jsonString], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = fileName;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+
+            meta.lastBackupDate = todayStr;
+            meta.lastBackupTimestamp = timeFormatted;
+            setBackupMeta(meta);
+            updateBackupStatusUI();
+
+            if (isManual) {
+                showToast(`"${fileName}" olarak yedek indirildi.`, 'success');
+            } else {
+                showToast(`Günlük otomatik yedek alındı (${fileName}).`, 'success');
+            }
+        }
+
+        // Seçilen yedek dosyasından verileri geri yükler
+        function restoreFromBackupFile(event) {
+            const file = event.target.files?.[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const parsed = JSON.parse(e.target.result);
+                    const restoredData = parsed && parsed.data && typeof parsed.data === 'object' ? parsed.data : parsed;
+
+                    if (!restoredData || typeof restoredData !== 'object') {
+                        throw new Error('Geçersiz yedek formatı');
+                    }
+
+                    appData = restoredData;
+                    localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+                    renderSelectedWeekDaysColumns();
+                    updateMonthlySummary();
+                    refreshAllReports();
+                    showToast(`"${file.name}" yedeği başarıyla geri yüklendi!`, 'success');
+                } catch (err) {
+                    console.error('Yedek yükleme hatası:', err);
+                    showToast('Seçilen dosya geçerli bir yedek dosyası değil!', 'error');
+                } finally {
+                    event.target.value = '';
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        // Yıl ve Ay açılır menülerini doldur
+        function initYearAndMonthSelectors() {
+            const currentYear = new Date().getFullYear();
+            for (let y = currentYear - 5; y <= currentYear + 5; y++) {
+                const opt = document.createElement('option');
+                opt.value = y;
+                opt.textContent = y;
+                yearSelect.appendChild(opt);
+            }
+
+            MONTHS_TR.forEach((mName, idx) => {
+                const opt = document.createElement('option');
+                opt.value = idx;
+                opt.textContent = mName;
+                monthSelect.appendChild(opt);
+            });
+        }
+
+        // Olay dinleyicilerini tanımla
+        function setupEventListeners() {
+            yearSelect.addEventListener('change', () => {
+                populateWeeksForMonth(parseInt(yearSelect.value), parseInt(monthSelect.value));
+                renderSelectedWeekDaysColumns();
+                updateMonthlySummary();
+            });
+
+            monthSelect.addEventListener('change', () => {
+                populateWeeksForMonth(parseInt(yearSelect.value), parseInt(monthSelect.value));
+                renderSelectedWeekDaysColumns();
+                updateMonthlySummary();
+            });
+
+            weekSelect.addEventListener('change', () => {
+                renderSelectedWeekDaysColumns();
+                refreshAllReports();
+            });
+
+            weekExpenseInput.addEventListener('input', () => {
+                const wKey = weekSelect.value;
+                saveCurrentWeekDataFromDOM(wKey);
+                calculateSelectedWeekTotals();
+                updateMonthlySummary();
+                refreshAllReports();
+            });
+        }
+
+        // Verilen tarihin bulunduğu haftanın Pazartesi gününü döndürür
+        function getMondayOfDate(date) {
+            const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+            const day = d.getDay();
+            const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+            return new Date(d.setDate(diff));
+        }
+
+        // Tarihi YYYY-MM-DD formatına çevirir
+        function formatDateKey(date) {
+            const y = date.getFullYear();
+            const m = String(date.getMonth() + 1).padStart(2, '0');
+            const d = String(date.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        // Tarihi okunabilir kısa Türkçe formata çevirir (Örn: "16 Kas")
+        function formatShortDateTR(date) {
+            const day = date.getDate();
+            const monthShort = MONTHS_TR[date.getMonth()].slice(0, 3);
+            return `${day} ${monthShort}`;
+        }
+
+        // Seçili Yıl ve Ay için Pazartesi başlayan haftaları hesaplar ve açılır menüyü doldurur
+        function populateWeeksForMonth(year, month) {
+            currentWeeksList = [];
+            weekSelect.innerHTML = '';
+
+            const firstDayOfMonth = new Date(year, month, 1);
+            const lastDayOfMonth = new Date(year, month + 1, 0);
+            let currentMonday = getMondayOfDate(firstDayOfMonth);
+            let weekIndex = 1;
+
+            while (currentMonday <= lastDayOfMonth) {
+                const saturday = new Date(currentMonday);
+                saturday.setDate(currentMonday.getDate() + 5);
+
+                const weekKey = formatDateKey(currentMonday);
+                const label = `${weekIndex}. Hafta (${formatShortDateTR(currentMonday)} - ${formatShortDateTR(saturday)})`;
+
+                currentWeeksList.push({
+                    index: weekIndex,
+                    key: weekKey,
+                    monday: new Date(currentMonday),
+                    saturday: saturday,
+                    label: label
+                });
+
+                const opt = document.createElement('option');
+                opt.value = weekKey;
+                opt.textContent = label;
+                weekSelect.appendChild(opt);
+
+                currentMonday.setDate(currentMonday.getDate() + 7);
+                weekIndex++;
+            }
+        }
+
+        // Bugünün tarihine göre Yıl, Ay ve Haftayı otomatik seçer
+        function goToToday(notify = true) {
+            const today = new Date();
+            const year = today.getFullYear();
+            const month = today.getMonth();
+
+            yearSelect.value = year;
+            monthSelect.value = month;
+
+            populateWeeksForMonth(year, month);
+
+            const todayMondayKey = formatDateKey(getMondayOfDate(today));
+            const found = currentWeeksList.find(w => w.key === todayMondayKey);
+            if (found) {
+                weekSelect.value = found.key;
+            } else if (currentWeeksList.length > 0) {
+                weekSelect.value = currentWeeksList[0].key;
+            }
+
+            renderSelectedWeekDaysColumns();
+            updateMonthlySummary();
+            refreshAllReports();
+
+            if (notify) {
+                showToast('Bugünün haftasına geçildi.', 'success');
+            }
+        }
+
+        // Seçili haftanın günlerini Pazartesi'den Cumartesi'ye yan yana kolonlar halinde çizer, her birinin altına 12 satır koyar
+        function renderSelectedWeekDaysColumns() {
+            const year = parseInt(yearSelect.value);
+            const month = parseInt(monthSelect.value);
+            const selectedWeekKey = weekSelect.value;
+            const weekObj = currentWeeksList.find(w => w.key === selectedWeekKey) || currentWeeksList[0];
+
+            if (!weekObj) return;
+
+            document.getElementById('board-title').textContent = `${MONTHS_TR[month]} ${year} — ${weekObj.label}`;
+
+            const todayKey = formatDateKey(new Date());
+            const weekRecord = appData[weekObj.key] || {
+                // 6 gün (Pzt-Cmt), her gün için 12 satır
+                grid: Array.from({ length: 6 }, () => Array(ROWS_PER_DAY).fill('')),
+                expense: ''
+            };
+
+            // Eski 7 satırlık veya eksik kayıtları bozmadan 6x12 matrisine normalize et
+            const gridMatrix = Array.from({ length: 6 }, (_, dIdx) => {
+                const dayArr = Array.isArray(weekRecord.grid?.[dIdx]) ? weekRecord.grid[dIdx] : [];
+                return Array.from({ length: ROWS_PER_DAY }, (__, rIdx) =>
+                    dayArr[rIdx] !== undefined && dayArr[rIdx] !== null ? dayArr[rIdx] : ''
+                );
+            });
+
+            daysGridContainer.innerHTML = '';
+
+            WORK_DAYS_TR.forEach((dayName, dayIdx) => {
+                const colDate = new Date(weekObj.monday);
+                colDate.setDate(weekObj.monday.getDate() + dayIdx);
+                const colDateKey = formatDateKey(colDate);
+                const isToday = colDateKey === todayKey;
+
+                const colCard = document.createElement('div');
+                colCard.className = `rounded-2xl border-2 transition-all flex flex-col justify-between overflow-hidden bg-white ${
+                    isToday ? 'border-emerald-500 ring-2 ring-emerald-500/20 shadow-md' : 'border-slate-200 hover:border-slate-300 shadow-xs'
+                }`;
+
+                // Her günün altında 12 adet işçilik satırı oluştur
+                let rowsHtml = '';
+                for (let rowIdx = 0; rowIdx < ROWS_PER_DAY; rowIdx++) {
+                    const cellVal = gridMatrix[dayIdx][rowIdx];
+                    rowsHtml += `
+                        <div class="px-3 py-2 flex items-center justify-between gap-2 border-b border-slate-100 last:border-b-0 ${
+                            isToday ? 'bg-emerald-50/40' : ''
+                        }">
+                            <span class="text-xs font-semibold text-slate-500 shrink-0">${rowIdx + 1}. İşçilik</span>
+                            <div class="relative w-28 shrink-0">
+                                <input type="number"
+                                    data-day-index="${dayIdx}"
+                                    data-row-index="${rowIdx}"
+                                    step="0.01"
+                                    min="0"
+                                    placeholder="0"
+                                    value="${cellVal}"
+                                    class="day-row-input w-full text-right font-bold text-xs sm:text-sm bg-white border ${
+                                        isToday ? 'border-emerald-300 focus:border-emerald-600' : 'border-slate-200 focus:border-emerald-500'
+                                    } focus:ring-2 focus:ring-emerald-200 rounded-lg pl-2 pr-6 py-1.5 text-slate-900 outline-none transition">
+                                <span class="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 font-semibold text-xs">₺</span>
+                            </div>
+                        </div>
+                    `;
+                }
+
+                colCard.innerHTML = `
+                    <!-- Gün Başlığı (Pazartesi -> Cumartesi) -->
+                    <div class="px-3.5 py-3 border-b ${isToday ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-slate-800 text-white border-slate-800'} flex items-center justify-between">
+                        <div>
+                            <div class="text-xs font-extrabold uppercase tracking-wide flex items-center gap-1.5">
+                                <span>${dayName}</span>
+                                ${isToday ? '<span class="px-1.5 py-0.5 text-[10px] bg-white text-emerald-700 rounded-md font-black">BUGÜN</span>' : ''}
+                            </div>
+                            <div class="text-[11px] ${isToday ? 'text-emerald-100' : 'text-slate-300'} font-medium mt-0.5">
+                                ${formatShortDateTR(colDate)}
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 12 Satır İşçilik Giriş Alanı -->
+                    <div class="divide-y divide-slate-100 flex-grow">
+                        ${rowsHtml}
+                    </div>
+
+                    <!-- Günlük Toplam Alt Bilgisi -->
+                    <div class="bg-slate-50 border-t border-slate-200 px-3.5 py-2.5 flex items-center justify-between">
+                        <span class="text-xs font-bold text-slate-600">Gün Toplamı:</span>
+                        <span id="day-total-${dayIdx}" class="text-sm font-extrabold text-slate-900">0,00 ₺</span>
+                    </div>
+                `;
+
+                daysGridContainer.appendChild(colCard);
+            });
+
+            // Haftalık masraf inputunu doldur
+            weekExpenseInput.value = weekRecord.expense !== undefined && weekRecord.expense !== null ? weekRecord.expense : '';
+
+            // Erhan ve Mehmet için 5'er satırlık IBAN alanlarını mevcut veriyi koruyarak doldur
+            renderIbanRowsForWeek(weekRecord);
+
+            // Input dinleyicilerini bağla ve toplamları hesapla
+            attachDayRowListeners();
+            calculateSelectedWeekTotals();
+        }
+
+        // Erhan'a ve Mehmet'e gelen IBAN'lar için 10'ar satırı oluşturur
+        function renderIbanRowsForWeek(weekRecord) {
+            const erhanContainer = document.getElementById('erhan-iban-rows');
+            const mehmetContainer = document.getElementById('mehmet-iban-rows');
+            if (!erhanContainer || !mehmetContainer) return;
+
+            const erhanArr = Array.isArray(weekRecord.erhanIbans) ? weekRecord.erhanIbans : [];
+            const mehmetArr = Array.isArray(weekRecord.mehmetIbans) ? weekRecord.mehmetIbans : [];
+
+            let erhanHtml = '';
+            let mehmetHtml = '';
+
+            for (let i = 0; i < IBAN_ROWS_COUNT; i++) {
+                const eVal = erhanArr[i] !== undefined && erhanArr[i] !== null ? erhanArr[i] : '';
+                const mVal = mehmetArr[i] !== undefined && mehmetArr[i] !== null ? mehmetArr[i] : '';
+
+                erhanHtml += `
+                    <div class="px-4 py-2 flex items-center justify-between gap-3">
+                        <span class="text-xs font-semibold text-slate-600">${i + 1}. IBAN Tutarı</span>
+                        <div class="relative w-36">
+                            <input type="number"
+                                data-iban-person="erhan"
+                                data-iban-index="${i}"
+                                step="0.01"
+                                min="0"
+                                placeholder="0"
+                                value="${eVal}"
+                                class="iban-row-input w-full text-right font-bold text-xs sm:text-sm bg-white border border-sky-200 focus:border-sky-500 focus:ring-2 focus:ring-sky-200 rounded-lg pl-2.5 pr-6 py-1.5 text-slate-900 outline-none transition">
+                            <span class="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 font-semibold text-xs">₺</span>
+                        </div>
+                    </div>
+                `;
+
+                mehmetHtml += `
+                    <div class="px-4 py-2 flex items-center justify-between gap-3">
+                        <span class="text-xs font-semibold text-slate-600">${i + 1}. IBAN Tutarı</span>
+                        <div class="relative w-36">
+                            <input type="number"
+                                data-iban-person="mehmet"
+                                data-iban-index="${i}"
+                                step="0.01"
+                                min="0"
+                                placeholder="0"
+                                value="${mVal}"
+                                class="iban-row-input w-full text-right font-bold text-xs sm:text-sm bg-white border border-indigo-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 rounded-lg pl-2.5 pr-6 py-1.5 text-slate-900 outline-none transition">
+                            <span class="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 font-semibold text-xs">₺</span>
+                        </div>
+                    </div>
+                `;
+            }
+
+            erhanContainer.innerHTML = erhanHtml;
+            mehmetContainer.innerHTML = mehmetHtml;
+        }
+
+        // Tüm 6x12 inputlara ve IBAN inputlarına olay dinleyicilerini bağlar
+        function attachDayRowListeners() {
+            document.querySelectorAll('.day-row-input, .iban-row-input').forEach(inp => {
+                inp.addEventListener('input', () => {
+                    const wKey = weekSelect.value;
+                    saveCurrentWeekDataFromDOM(wKey);
+                    calculateSelectedWeekTotals();
+                    updateMonthlySummary();
+                    refreshAllReports();
+                });
+            });
+        }
+
+        // Seçili haftanın DOM'daki 6x12 matrisini, masrafını ve Erhan/Mehmet IBAN satırlarını kaydeder
+        function saveCurrentWeekDataFromDOM(weekKey) {
+            if (!weekKey) return;
+            const gridMatrix = Array.from({ length: 6 }, () => Array(ROWS_PER_DAY).fill(''));
+
+            document.querySelectorAll('.day-row-input').forEach(inp => {
+                const dIdx = parseInt(inp.dataset.dayIndex);
+                const rIdx = parseInt(inp.dataset.rowIndex);
+                if (gridMatrix[dIdx]) {
+                    gridMatrix[dIdx][rIdx] = inp.value;
+                }
+            });
+
+            const erhanIbans = Array(IBAN_ROWS_COUNT).fill('');
+            const mehmetIbans = Array(IBAN_ROWS_COUNT).fill('');
+            document.querySelectorAll('.iban-row-input').forEach(inp => {
+                const person = inp.dataset.ibanPerson;
+                const idx = parseInt(inp.dataset.ibanIndex);
+                if (person === 'erhan' && idx >= 0 && idx < IBAN_ROWS_COUNT) {
+                    erhanIbans[idx] = inp.value;
+                } else if (person === 'mehmet' && idx >= 0 && idx < IBAN_ROWS_COUNT) {
+                    mehmetIbans[idx] = inp.value;
+                }
+            });
+
+            const expenseVal = weekExpenseInput ? weekExpenseInput.value : '';
+            const hasAnyCell = gridMatrix.some(dayArr => dayArr.some(v => v !== ''));
+            const hasAnyIban = erhanIbans.some(v => v !== '') || mehmetIbans.some(v => v !== '');
+            const hasAnyValue = hasAnyCell || expenseVal !== '' || hasAnyIban;
+
+            if (hasAnyValue) {
+                appData[weekKey] = {
+                    grid: gridMatrix,
+                    expense: expenseVal,
+                    erhanIbans: erhanIbans,
+                    mehmetIbans: mehmetIbans
+                };
+            } else {
+                delete appData[weekKey];
+            }
+
+            saveDataToStorage();
+        }
+
+        // Seçili haftanın günlük toplamlarını, haftalık brüt toplamı, masraf sonrası net, 2'ye bölünen payı ve IBAN farkını hesaplar
+        function calculateSelectedWeekTotals() {
+            let weekGross = 0;
+
+            for (let dIdx = 0; dIdx < 6; dIdx++) {
+                let daySum = 0;
+                document.querySelectorAll(`.day-row-input[data-day-index="${dIdx}"]`).forEach(inp => {
+                    const val = parseFloat(inp.value);
+                    if (!isNaN(val)) {
+                        daySum += val;
+                    }
+                });
+
+                weekGross += daySum;
+                const dayTotalEl = document.getElementById(`day-total-${dIdx}`);
+                if (dayTotalEl) {
+                    dayTotalEl.textContent = formatCurrencyTR(daySum);
+                }
+            }
+
+            const expVal = parseFloat(weekExpenseInput.value);
+            const expense = !isNaN(expVal) ? expVal : 0;
+            const weekNet = weekGross - expense;
+            const weekSplit = weekNet / 2;
+
+            document.getElementById('week-gross-display').textContent = formatCurrencyTR(weekGross);
+
+            const weekNetEl = document.getElementById('week-net-display');
+            weekNetEl.textContent = formatCurrencyTR(weekNet);
+            weekNetEl.className = `text-base font-extrabold ${weekNet < 0 ? 'text-rose-600' : 'text-slate-800'}`;
+
+            document.getElementById('week-split-display').textContent = formatCurrencyTR(weekSplit);
+
+            // Erhan ve Mehmet IBAN Toplamları ile Farkın 2'ye Bölünmesi
+            let erhanTotal = 0;
+            let mehmetTotal = 0;
+
+            document.querySelectorAll('.iban-row-input').forEach(inp => {
+                const val = parseFloat(inp.value);
+                if (!isNaN(val)) {
+                    if (inp.dataset.ibanPerson === 'erhan') erhanTotal += val;
+                    if (inp.dataset.ibanPerson === 'mehmet') mehmetTotal += val;
+                }
+            });
+
+            const ibanDiff = Math.abs(erhanTotal - mehmetTotal);
+            const ibanDiffSplit = ibanDiff / 2;
+
+            const erhanTotalEl = document.getElementById('erhan-iban-total');
+            const mehmetTotalEl = document.getElementById('mehmet-iban-total');
+            const ibanDiffEl = document.getElementById('iban-diff-display');
+            const ibanSplitEl = document.getElementById('iban-diff-split-display');
+            const ibanInfoEl = document.getElementById('iban-balance-info');
+
+            if (erhanTotalEl) erhanTotalEl.textContent = formatCurrencyTR(erhanTotal);
+            if (mehmetTotalEl) mehmetTotalEl.textContent = formatCurrencyTR(mehmetTotal);
+            if (ibanDiffEl) ibanDiffEl.textContent = formatCurrencyTR(ibanDiff);
+            if (ibanSplitEl) ibanSplitEl.textContent = formatCurrencyTR(ibanDiffSplit);
+
+            if (ibanInfoEl) {
+                if (erhanTotal > mehmetTotal) {
+                    ibanInfoEl.innerHTML = `<span class="text-sky-700">Erhan'a ${formatCurrencyTR(ibanDiff)} fazla geldi.</span> Erhan → Mehmet'e <span class="text-emerald-700 font-extrabold">${formatCurrencyTR(ibanDiffSplit)}</span> vermeli.`;
+                } else if (mehmetTotal > erhanTotal) {
+                    ibanInfoEl.innerHTML = `<span class="text-indigo-700">Mehmet'e ${formatCurrencyTR(ibanDiff)} fazla geldi.</span> Mehmet → Erhan'a <span class="text-emerald-700 font-extrabold">${formatCurrencyTR(ibanDiffSplit)}</span> vermeli.`;
+                } else {
+                    ibanInfoEl.textContent = 'IBAN tutarları eşit (Fark yok)';
+                }
+            }
+        }
+
+        // Seçili aydaki tüm haftaların özetini hesaplar
+        function updateMonthlySummary() {
+            const year = parseInt(yearSelect.value);
+            const month = parseInt(monthSelect.value);
+            document.getElementById('monthly-summary-title').textContent = `${MONTHS_TR[month]} ${year} ayındaki tüm haftaların brüt toplamı`;
+
+            let monthGross = 0;
+            let monthExpense = 0;
+
+            currentWeeksList.forEach(w => {
+                const rec = appData[w.key];
+                if (rec) {
+                    if (Array.isArray(rec.grid)) {
+                        rec.grid.forEach(dayArr => {
+                            if (Array.isArray(dayArr)) {
+                                dayArr.forEach(cell => {
+                                    const num = parseFloat(cell);
+                                    if (!isNaN(num)) monthGross += num;
+                                });
+                            }
+                        });
+                    }
+                    const exp = parseFloat(rec.expense);
+                    if (!isNaN(exp)) monthExpense += exp;
+                }
+            });
+
+            const monthNet = monthGross - monthExpense;
+            const monthSplit = monthNet / 2;
+
+            document.getElementById('month-gross-display').textContent = formatCurrencyTR(monthGross);
+            document.getElementById('month-expense-display').textContent = formatCurrencyTR(monthExpense);
+            
+            const monthNetEl = document.getElementById('month-net-display');
+            monthNetEl.textContent = formatCurrencyTR(monthNet);
+            monthNetEl.className = `text-2xl sm:text-3xl font-extrabold my-1 ${monthNet < 0 ? 'text-rose-600' : 'text-slate-900'}`;
+
+            document.getElementById('month-split-display').textContent = formatCurrencyTR(monthSplit);
+            refreshAllReports();
+        }
+
+        // Rapor sekmeleri arasında geçiş yapar
+        function switchReportTab(tabName) {
+            activeReportTab = tabName;
+            document.querySelectorAll('.report-tab-btn').forEach(btn => {
+                btn.className = 'report-tab-btn px-3 py-1.5 text-xs font-bold rounded-lg transition text-slate-300 hover:text-white';
+            });
+            const activeBtn = document.getElementById(`tab-btn-${tabName}`);
+            if (activeBtn) {
+                activeBtn.className = 'report-tab-btn px-3 py-1.5 text-xs font-bold rounded-lg transition bg-emerald-500 text-slate-950';
+            }
+
+            document.querySelectorAll('.report-panel').forEach(panel => {
+                panel.classList.add('hidden');
+            });
+            const activePanel = document.getElementById(`report-panel-${tabName}`);
+            if (activePanel) {
+                activePanel.classList.remove('hidden');
+            }
+
+            refreshAllReports();
+        }
+
+        // Belirli bir yıl ve ay için haftaları hesaplayan yardımcı fonksiyon (mevcut state'i bozmaz)
+        function getWeeksListForYearMonth(year, month) {
+            const list = [];
+            const firstDayOfMonth = new Date(year, month, 1);
+            const lastDayOfMonth = new Date(year, month + 1, 0);
+            let currentMonday = getMondayOfDate(firstDayOfMonth);
+            let weekIndex = 1;
+
+            while (currentMonday <= lastDayOfMonth) {
+                const saturday = new Date(currentMonday);
+                saturday.setDate(currentMonday.getDate() + 5);
+                const weekKey = formatDateKey(currentMonday);
+                const label = `${weekIndex}. Hafta (${formatShortDateTR(currentMonday)} - ${formatShortDateTR(saturday)})`;
+
+                list.push({
+                    index: weekIndex,
+                    key: weekKey,
+                    monday: new Date(currentMonday),
+                    saturday: saturday,
+                    label: label
+                });
+
+                currentMonday.setDate(currentMonday.getDate() + 7);
+                weekIndex++;
+            }
+            return list;
+        }
+
+        // Bir hafta kaydının brüt, masraf, net ve 2'ye bölünen değerlerini hesaplar
+        function computeWeekStats(weekKey) {
+            const rec = appData[weekKey];
+            let gross = 0;
+            let expense = 0;
+            let hasData = false;
+
+            if (rec) {
+                if (Array.isArray(rec.grid)) {
+                    rec.grid.forEach(dayArr => {
+                        if (Array.isArray(dayArr)) {
+                            dayArr.forEach(cell => {
+                                const num = parseFloat(cell);
+                                if (!isNaN(num)) {
+                                    gross += num;
+                                    hasData = true;
+                                }
+                            });
+                        }
+                    });
+                }
+                const exp = parseFloat(rec.expense);
+                if (!isNaN(exp)) {
+                    expense = exp;
+                    hasData = true;
+                }
+            }
+
+            const net = gross - expense;
+            const split = net / 2;
+            return { gross, expense, net, split, hasData };
+        }
+
+        // Günlük, Haftalık, Aylık ve Yıllık rapor tablolarını günceller
+        function refreshAllReports() {
+            const year = parseInt(yearSelect.value);
+            const month = parseInt(monthSelect.value);
+            const selectedWeekKey = weekSelect.value;
+            const weekObj = currentWeeksList.find(w => w.key === selectedWeekKey) || currentWeeksList[0];
+
+            // 1. GÜNLÜK RAPOR (Seçili haftanın Pazartesi - Cumartesi günleri)
+            if (weekObj) {
+                document.getElementById('daily-report-heading').textContent = `${MONTHS_TR[month]} ${year} — ${weekObj.label} Günlük Raporu`;
+                const rec = appData[weekObj.key];
+                const dailyRows = [];
+                let totalWeekGross = 0;
+                let totalEntries = 0;
+
+                WORK_DAYS_TR.forEach((dayName, dIdx) => {
+                    const colDate = new Date(weekObj.monday);
+                    colDate.setDate(weekObj.monday.getDate() + dIdx);
+                    let daySum = 0;
+                    let count = 0;
+
+                    if (rec && Array.isArray(rec.grid) && Array.isArray(rec.grid[dIdx])) {
+                        rec.grid[dIdx].forEach(val => {
+                            const num = parseFloat(val);
+                            if (!isNaN(num) && num !== 0) {
+                                daySum += num;
+                                count++;
+                            }
+                        });
+                    }
+                    totalWeekGross += daySum;
+                    totalEntries += count;
+                    dailyRows.push({ dayName, dateStr: formatShortDateTR(colDate), daySum, count });
+                });
+
+                const dailyTbody = document.getElementById('daily-report-tbody');
+                dailyTbody.innerHTML = dailyRows.map(r => {
+                    const sharePct = totalWeekGross > 0 ? ((r.daySum / totalWeekGross) * 100).toFixed(1) : '0.0';
+                    return `
+                        <tr class="hover:bg-slate-50 transition">
+                            <td class="py-2.5 px-3.5 font-semibold text-slate-800">${r.dayName} <span class="text-xs text-slate-400 font-normal">(${r.dateStr})</span></td>
+                            <td class="py-2.5 px-3.5 text-center text-slate-600">${r.count} kalem</td>
+                            <td class="py-2.5 px-3.5 text-right font-bold text-slate-900">${formatCurrencyTR(r.daySum)}</td>
+                            <td class="py-2.5 px-3.5 text-right text-slate-500">%${sharePct}</td>
+                        </tr>
+                    `;
+                }).join('');
+
+                const weekStats = computeWeekStats(weekObj.key);
+                document.getElementById('daily-report-tfoot').innerHTML = `
+                    <tr>
+                        <td class="py-2.5 px-3.5">Haftalık Toplam (Masraf: ${formatCurrencyTR(weekStats.expense)} | Net: ${formatCurrencyTR(weekStats.net)})</td>
+                        <td class="py-2.5 px-3.5 text-center">${totalEntries} kalem</td>
+                        <td class="py-2.5 px-3.5 text-right">${formatCurrencyTR(totalWeekGross)}</td>
+                        <td class="py-2.5 px-3.5 text-right text-emerald-700">Pay: ${formatCurrencyTR(weekStats.split)}</td>
+                    </tr>
+                `;
+            }
+
+            // 2. HAFTALIK RAPOR (Seçili ayın tüm haftaları)
+            document.getElementById('weekly-report-heading').textContent = `${MONTHS_TR[month]} ${year} — Haftalık Rapor`;
+            let mGross = 0, mExp = 0;
+            const weeklyTbody = document.getElementById('weekly-report-tbody');
+            weeklyTbody.innerHTML = currentWeeksList.map(w => {
+                const st = computeWeekStats(w.key);
+                mGross += st.gross;
+                mExp += st.expense;
+                const isSelected = w.key === selectedWeekKey;
+                return `
+                    <tr class="${isSelected ? 'bg-emerald-50/70' : 'hover:bg-slate-50'} transition cursor-pointer" onclick="weekSelect.value='${w.key}'; renderSelectedWeekDaysColumns();">
+                        <td class="py-2.5 px-3.5 font-semibold text-slate-800 flex items-center gap-2">
+                            <span>${w.label}</span>
+                            ${isSelected ? '<span class="px-1.5 py-0.5 text-[10px] bg-emerald-600 text-white rounded font-bold">SEÇİLİ</span>' : ''}
+                        </td>
+                        <td class="py-2.5 px-3.5 text-right font-semibold text-slate-800">${formatCurrencyTR(st.gross)}</td>
+                        <td class="py-2.5 px-3.5 text-right text-amber-700 font-medium">${formatCurrencyTR(st.expense)}</td>
+                        <td class="py-2.5 px-3.5 text-right font-bold ${st.net < 0 ? 'text-rose-600' : 'text-slate-900'}">${formatCurrencyTR(st.net)}</td>
+                        <td class="py-2.5 px-3.5 text-right font-extrabold text-emerald-700">${formatCurrencyTR(st.split)}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            const mNet = mGross - mExp;
+            document.getElementById('weekly-report-tfoot').innerHTML = `
+                <tr>
+                    <td class="py-2.5 px-3.5">${MONTHS_TR[month]} Toplamı</td>
+                    <td class="py-2.5 px-3.5 text-right">${formatCurrencyTR(mGross)}</td>
+                    <td class="py-2.5 px-3.5 text-right text-amber-700">${formatCurrencyTR(mExp)}</td>
+                    <td class="py-2.5 px-3.5 text-right ${mNet < 0 ? 'text-rose-600' : ''}">${formatCurrencyTR(mNet)}</td>
+                    <td class="py-2.5 px-3.5 text-right text-emerald-700">${formatCurrencyTR(mNet / 2)}</td>
+                </tr>
+            `;
+
+            // 3. AYLIK RAPOR (Seçili yılın 12 ayı)
+            document.getElementById('monthly-report-heading').textContent = `${year} Yılı — Aylık Rapor`;
+            let yGross = 0, yExp = 0;
+            const monthlyTbody = document.getElementById('monthly-report-tbody');
+            monthlyTbody.innerHTML = MONTHS_TR.map((mName, mIdx) => {
+                const weeksOfMonth = getWeeksListForYearMonth(year, mIdx);
+                let sumG = 0, sumE = 0;
+                weeksOfMonth.forEach(w => {
+                    const st = computeWeekStats(w.key);
+                    sumG += st.gross;
+                    sumE += st.expense;
+                });
+                yGross += sumG;
+                yExp += sumE;
+                const sumNet = sumG - sumE;
+                const isSelectedMonth = mIdx === month;
+
+                return `
+                    <tr class="${isSelectedMonth ? 'bg-emerald-50/70' : 'hover:bg-slate-50'} transition cursor-pointer" onclick="monthSelect.value='${mIdx}'; populateWeeksForMonth(${year}, ${mIdx}); renderSelectedWeekDaysColumns(); updateMonthlySummary();">
+                        <td class="py-2.5 px-3.5 font-semibold text-slate-800 flex items-center gap-2">
+                            <span>${mName} ${year}</span>
+                            ${isSelectedMonth ? '<span class="px-1.5 py-0.5 text-[10px] bg-emerald-600 text-white rounded font-bold">SEÇİLİ</span>' : ''}
+                        </td>
+                        <td class="py-2.5 px-3.5 text-right font-semibold text-slate-800">${formatCurrencyTR(sumG)}</td>
+                        <td class="py-2.5 px-3.5 text-right text-amber-700 font-medium">${formatCurrencyTR(sumE)}</td>
+                        <td class="py-2.5 px-3.5 text-right font-bold ${sumNet < 0 ? 'text-rose-600' : 'text-slate-900'}">${formatCurrencyTR(sumNet)}</td>
+                        <td class="py-2.5 px-3.5 text-right font-extrabold text-emerald-700">${formatCurrencyTR(sumNet / 2)}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            const yNet = yGross - yExp;
+            document.getElementById('monthly-report-tfoot').innerHTML = `
+                <tr>
+                    <td class="py-2.5 px-3.5">${year} Yılı Genel Toplam</td>
+                    <td class="py-2.5 px-3.5 text-right">${formatCurrencyTR(yGross)}</td>
+                    <td class="py-2.5 px-3.5 text-right text-amber-700">${formatCurrencyTR(yExp)}</td>
+                    <td class="py-2.5 px-3.5 text-right ${yNet < 0 ? 'text-rose-600' : ''}">${formatCurrencyTR(yNet)}</td>
+                    <td class="py-2.5 px-3.5 text-right text-emerald-700">${formatCurrencyTR(yNet / 2)}</td>
+                </tr>
+            `;
+
+            // 4. YILLIK RAPOR (Kayıtlı tüm yıllar ve seçili yıl)
+            const yearsSet = new Set([year]);
+            Object.keys(appData).forEach(wKey => {
+                const parsedYear = parseInt(wKey.split('-')[0]);
+                if (!isNaN(parsedYear)) yearsSet.add(parsedYear);
+            });
+            const sortedYears = Array.from(yearsSet).sort((a, b) => b - a);
+
+            let allYearsGross = 0, allYearsExp = 0, allYearsWeeks = 0;
+            const yearlyTbody = document.getElementById('yearly-report-tbody');
+            yearlyTbody.innerHTML = sortedYears.map(yr => {
+                // Yıl içindeki benzersiz Pazartesi haftalarını topla (çift sayımı önlemek için Set kullan)
+                const uniqueWeekKeys = new Set();
+                for (let m = 0; m < 12; m++) {
+                    getWeeksListForYearMonth(yr, m).forEach(w => {
+                        if (w.monday.getFullYear() === yr) {
+                            uniqueWeekKeys.add(w.key);
+                        }
+                    });
+                }
+
+                let yrG = 0, yrE = 0, activeWeeksCount = 0;
+                uniqueWeekKeys.forEach(wk => {
+                    const st = computeWeekStats(wk);
+                    if (st.hasData) activeWeeksCount++;
+                    yrG += st.gross;
+                    yrE += st.expense;
+                });
+
+                allYearsGross += yrG;
+                allYearsExp += yrE;
+                allYearsWeeks += activeWeeksCount;
+                const yrNet = yrG - yrE;
+                const isSelectedYear = yr === year;
+
+                return `
+                    <tr class="${isSelectedYear ? 'bg-emerald-50/70' : 'hover:bg-slate-50'} transition cursor-pointer" onclick="yearSelect.value='${yr}'; populateWeeksForMonth(${yr}, parseInt(monthSelect.value)); renderSelectedWeekDaysColumns(); updateMonthlySummary();">
+                        <td class="py-2.5 px-3.5 font-bold text-slate-800 flex items-center gap-2">
+                            <span>${yr}</span>
+                            ${isSelectedYear ? '<span class="px-1.5 py-0.5 text-[10px] bg-emerald-600 text-white rounded font-bold">SEÇİLİ</span>' : ''}
+                        </td>
+                        <td class="py-2.5 px-3.5 text-center text-slate-600">${activeWeeksCount} hafta</td>
+                        <td class="py-2.5 px-3.5 text-right font-semibold text-slate-800">${formatCurrencyTR(yrG)}</td>
+                        <td class="py-2.5 px-3.5 text-right text-amber-700 font-medium">${formatCurrencyTR(yrE)}</td>
+                        <td class="py-2.5 px-3.5 text-right font-bold ${yrNet < 0 ? 'text-rose-600' : 'text-slate-900'}">${formatCurrencyTR(yrNet)}</td>
+                        <td class="py-2.5 px-3.5 text-right font-extrabold text-emerald-700">${formatCurrencyTR(yrNet / 2)}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            const allYearsNet = allYearsGross - allYearsExp;
+            document.getElementById('yearly-report-tfoot').innerHTML = `
+                <tr>
+                    <td class="py-2.5 px-3.5">Tüm Yıllar Genel Toplam</td>
+                    <td class="py-2.5 px-3.5 text-center">${allYearsWeeks} hafta</td>
+                    <td class="py-2.5 px-3.5 text-right">${formatCurrencyTR(allYearsGross)}</td>
+                    <td class="py-2.5 px-3.5 text-right text-amber-700">${formatCurrencyTR(allYearsExp)}</td>
+                    <td class="py-2.5 px-3.5 text-right ${allYearsNet < 0 ? 'text-rose-600' : ''}">${formatCurrencyTR(allYearsNet)}</td>
+                    <td class="py-2.5 px-3.5 text-right text-emerald-700">${formatCurrencyTR(allYearsNet / 2)}</td>
+                </tr>
+            `;
+        }
+
+        // Türk Lirası para birimi formatlayıcı
+        function formatCurrencyTR(amount) {
+            return new Intl.NumberFormat('tr-TR', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            }).format(amount) + ' ₺';
+        }
+
+        // Sıfırlama Modal Kontrolü
+        function resetCurrentWeekPrompt() {
+            const selectedWeekObj = currentWeeksList.find(w => w.key === weekSelect.value);
+            const modalText = document.getElementById('confirm-modal-text');
+            if (selectedWeekObj && modalText) {
+                modalText.textContent = `${selectedWeekObj.label} dönemine ait tüm günlük kazançları ve masraf bilgisini silmek istediğinize emin misiniz?`;
+            }
+            const modal = document.getElementById('confirm-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeConfirmModal() {
+            const modal = document.getElementById('confirm-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function confirmResetWeek() {
+            const selectedKey = weekSelect.value;
+            if (selectedKey && appData[selectedKey]) {
+                delete appData[selectedKey];
+                saveDataToStorage();
+            }
+            renderSelectedWeekDaysColumns();
+            updateMonthlySummary();
+            closeConfirmModal();
+            showToast('Seçili hafta sıfırlandı.', 'success');
+        }
+
+        // Özel Bildirim (Toast) Fonksiyonu
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const bgClass = type === 'error' ? 'bg-rose-600' : 'bg-slate-900';
+            
+            toast.className = `${bgClass} text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-lg flex items-center gap-2 transition-all duration-300 transform translate-y-2 opacity-0`;
+            toast.innerHTML = `
+                <span class="w-2 h-2 rounded-full ${type === 'error' ? 'bg-rose-300' : 'bg-emerald-400'}"></span>
+                <span>${message}</span>
+            `;
+
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('translate-y-2', 'opacity-0');
+                setTimeout(() => toast.remove(), 300);
+            }, 2500);
+        }
+    </script>
+
+    <!-- Eşler Arası (WebRTC / PeerJS) Gerçek Zamanlı Cihaz Senkronizasyonu -->
+    <script>
+        (function() {
+            const PEER_OWN_ID_KEY = 'iscilik_peer_own_id_v1';
+            const PEER_TARGET_ID_KEY = 'iscilik_peer_target_id_v1';
+
+            let peerInstance = null;
+            let activeConnections = new Map();
+            let ownDeviceCode = '';
+            let isApplyingRemoteUpdate = false;
+            let broadcastTimer = null;
+
+            function getOwnDeviceCode() {
+                try {
+                    const saved = localStorage.getItem(PEER_OWN_ID_KEY);
+                    if (saved && saved.startsWith('ISC-')) return saved;
+                } catch (e) {}
+                const generated = 'ISC-' + Math.random().toString(36).substring(2, 8).toUpperCase();
+                try { localStorage.setItem(PEER_OWN_ID_KEY, generated); } catch (e) {}
+                return generated;
+            }
+
+            function updateSyncUI(status, detailText) {
+                const badge = document.getElementById('cloud-sync-badge');
+                const codeEl = document.getElementById('sync-room-code-display');
+                const modalCodeEl = document.getElementById('modal-room-code');
+                if (codeEl) codeEl.textContent = ownDeviceCode || '---';
+                if (modalCodeEl) modalCodeEl.textContent = ownDeviceCode || '---';
+
+                if (!badge) return;
+                if (status === 'connected') {
+                    badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+                    badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>Canlı Bağlı (${activeConnections.size} Cihaz Eşleşti)`;
+                } else if (status === 'ready') {
+                    badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-bold bg-sky-500/20 text-sky-300 border border-sky-500/30';
+                    badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-sky-400"></span>Bağlantıya Hazır (Diğer Cihaz Bekleniyor)';
+                } else {
+                    badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30';
+                    badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>${detailText || 'Ağ Başlatılıyor...'}`;
+                }
+            }
+
+            function mergeAndApplyRemoteData(remoteData) {
+                if (!remoteData || typeof remoteData !== 'object') return;
+                const localStr = JSON.stringify(appData || {});
+                const remoteStr = JSON.stringify(remoteData);
+                if (localStr === remoteStr) return;
+
+                isApplyingRemoteUpdate = true;
+                appData = { ...appData, ...remoteData };
+                try {
+                    localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+                } catch (e) {}
+
+                const activeEl = document.activeElement;
+                const isTyping = activeEl && (activeEl.classList.contains('day-row-input') || activeEl.classList.contains('iban-row-input') || activeEl.id === 'week-expense-input');
+                if (!isTyping) {
+                    renderSelectedWeekDaysColumns();
+                    updateMonthlySummary();
+                    refreshAllReports();
+                } else {
+                    calculateSelectedWeekTotals();
+                    updateMonthlySummary();
+                    refreshAllReports();
+                }
+                isApplyingRemoteUpdate = false;
+            }
+
+            function sendDataToConnection(conn) {
+                if (!conn || !conn.open) return;
+                try {
+                    conn.send({
+                        type: 'SYNC_STATE',
+                        data: appData || {},
+                        timestamp: Date.now()
+                    });
+                } catch (e) {
+                    console.warn('Veri gönderim hatası:', e);
+                }
+            }
+
+            function broadcastDataToAllPeers() {
+                if (isApplyingRemoteUpdate) return;
+                activeConnections.forEach((conn) => {
+                    sendDataToConnection(conn);
+                });
+            }
+
+            function setupConnectionHandlers(conn) {
+                if (!conn) return;
+
+                conn.on('open', () => {
+                    activeConnections.set(conn.peer, conn);
+                    updateSyncUI('connected');
+                    // Bağlantı kurulduğu anda mevcut tüm verileri karşı cihaza gönder
+                    sendDataToConnection(conn);
+                    showToast(`Cihaz eşleşti (${conn.peer})! Veriler senkronize edildi.`, 'success');
+                });
+
+                conn.on('data', (msg) => {
+                    if (msg && msg.type === 'SYNC_STATE' && msg.data) {
+                        mergeAndApplyRemoteData(msg.data);
+                    }
+                });
+
+                conn.on('close', () => {
+                    activeConnections.delete(conn.peer);
+                    updateSyncUI(activeConnections.size > 0 ? 'connected' : 'ready');
+                    showToast(`Cihaz bağlantısı kesildi (${conn.peer}).`, 'error');
+                });
+
+                conn.on('error', (err) => {
+                    console.warn('Bağlantı hatası:', err);
+                    activeConnections.delete(conn.peer);
+                    updateSyncUI(activeConnections.size > 0 ? 'connected' : 'ready');
+                });
+            }
+
+            function connectToTargetPeer(targetCode) {
+                if (!peerInstance || !targetCode || targetCode === ownDeviceCode) return;
+                if (activeConnections.has(targetCode) && activeConnections.get(targetCode).open) {
+                    sendDataToConnection(activeConnections.get(targetCode));
+                    return;
+                }
+
+                updateSyncUI('connecting', `${targetCode} cihazına bağlanılıyor...`);
+                const conn = peerInstance.connect(targetCode, { reliable: true });
+                setupConnectionHandlers(conn);
+            }
+
+            // Mevcut saveDataToStorage fonksiyonunu bozmadan canlı aktarımı bağla
+            const prevSaveFn = window.saveDataToStorage;
+            window.saveDataToStorage = function() {
+                if (typeof prevSaveFn === 'function') {
+                    prevSaveFn();
+                }
+                if (!isApplyingRemoteUpdate) {
+                    if (broadcastTimer) clearTimeout(broadcastTimer);
+                    broadcastTimer = setTimeout(() => {
+                        broadcastDataToAllPeers();
+                    }, 250);
+                }
+            };
+
+            window.copySyncRoomCode = function() {
+                if (!ownDeviceCode) return;
+                const tempInput = document.createElement('input');
+                tempInput.value = ownDeviceCode;
+                document.body.appendChild(tempInput);
+                tempInput.select();
+                document.execCommand('copy');
+                document.body.removeChild(tempInput);
+                showToast(`Cihaz kodu kopyalandı: ${ownDeviceCode}`, 'success');
+            };
+
+            window.openQrModal = function() {
+                const modal = document.getElementById('qr-modal');
+                const qrContainer = document.getElementById('qr-code-container');
+                const modalCode = document.getElementById('modal-room-code');
+                if (modalCode) modalCode.textContent = ownDeviceCode;
+
+                if (qrContainer && typeof QRCode !== 'undefined') {
+                    qrContainer.innerHTML = '';
+                    new QRCode(qrContainer, {
+                        text: ownDeviceCode,
+                        width: 160,
+                        height: 160,
+                        colorDark: '#0f172a',
+                        colorLight: '#ffffff'
+                    });
+                }
+
+                if (modal) {
+                    modal.classList.remove('hidden');
+                    modal.classList.add('flex');
+                }
+            };
+
+            window.closeQrModal = function() {
+                const modal = document.getElementById('qr-modal');
+                if (modal) {
+                    modal.classList.add('hidden');
+                    modal.classList.remove('flex');
+                }
+            };
+
+            window.joinSyncRoom = function() {
+                const input = document.getElementById('join-room-input');
+                const target = input ? input.value.trim().toUpperCase() : '';
+                if (!target || target.length < 4) {
+                    showToast('Lütfen karşı cihazda görünen kodu girin (Örn: ISC-XXXXXX).', 'error');
+                    return;
+                }
+                if (target === ownDeviceCode) {
+                    showToast('Kendi cihaz kodunuzu girdiniz, diğer cihazın kodunu yazın.', 'error');
+                    return;
+                }
+                try {
+                    localStorage.setItem(PEER_TARGET_ID_KEY, target);
+                } catch (e) {}
+                input.value = '';
+                connectToTargetPeer(target);
+            };
+
+            function initPeerNetwork() {
+                ownDeviceCode = getOwnDeviceCode();
+                updateSyncUI('connecting', 'Ağ Bağlantısı Kuruluyor...');
+
+                if (typeof Peer === 'undefined') {
+                    updateSyncUI('connecting', 'İnternet Bağlantısı Gerekli');
+                    return;
+                }
+
+                peerInstance = new Peer(ownDeviceCode, {
+                    debug: 0,
+                    config: {
+                        iceServers: [
+                            { urls: 'stun:stun.l.google.com:19302' },
+                            { urls: 'stun:stun1.l.google.com:19302' }
+                        ]
+                    }
+                });
+
+                peerInstance.on('open', (id) => {
+                    ownDeviceCode = id;
+                    updateSyncUI('ready');
+
+                    // URL parametresi (?baglan=ISC-XXXX) veya daha önce eşleşilen cihaz varsa otomatik bağlan
+                    const urlTarget = new URLSearchParams(window.location.search).get('baglan');
+                    let savedTarget = '';
+                    try { savedTarget = localStorage.getItem(PEER_TARGET_ID_KEY) || ''; } catch (e) {}
+
+                    const autoTarget = (urlTarget || savedTarget).trim().toUpperCase();
+                    if (autoTarget && autoTarget !== ownDeviceCode) {
+                        connectToTargetPeer(autoTarget);
+                    }
+                });
+
+                peerInstance.on('connection', (incomingConn) => {
+                    setupConnectionHandlers(incomingConn);
+                });
+
+                peerInstance.on('disconnected', () => {
+                    updateSyncUI('connecting', 'Yeniden Bağlanılıyor...');
+                    try { peerInstance.reconnect(); } catch (e) {}
+                });
+
+                peerInstance.on('error', (err) => {
+                    console.warn('PeerJS hatası:', err);
+                    if (err && err.type === 'peer-unavailable') {
+                        showToast('Hedef cihaz şu an açık değil veya kod hatalı.', 'error');
+                        updateSyncUI(activeConnections.size > 0 ? 'connected' : 'ready');
+                    } else {
+                        updateSyncUI('connecting', 'Bağlantı Tekrar Deneniyor...');
+                    }
+                });
+            }
+
+            window.addEventListener('DOMContentLoaded', () => {
+                initPeerNetwork();
+            });
+        })();
+    </script>
+</body>
+</html>
